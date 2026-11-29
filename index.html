@@ -32,12 +32,92 @@
     .steps { max-width: 320px; text-align: left; background: rgba(255,255,255,.08); border-radius: 14px; padding: 14px 16px; font-size: 15px; }
     .steps ol { margin: 0; padding-left: 20px; }
     .small { font-size: 13px; color: rgba(255,255,255,.7); }
+    #install { position: fixed; z-index: 3; left: 0; right: 0; bottom: 0; padding: 18px 20px calc(18px + env(safe-area-inset-bottom));
+      background: #FFFFFF; color: #111827; border-radius: 20px 20px 0 0; box-shadow: 0 -8px 30px rgba(0,0,0,.35);
+      font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; }
+    #install[hidden] { display: none; }
+    #install .row { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+    #install .row img { width: 48px; height: 48px; border-radius: 12px; flex: none; }
+    #install .ttl { font-size: 18px; font-weight: 800; }
+    #install .sub { font-size: 14px; color: #4B5563; }
+    #install .how { background: #F1F4F8; border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; font-size: 15px; }
+    #install .btns { display: flex; gap: 10px; }
+    #install button { flex: 1; min-height: 50px; border-radius: 12px; border: 0; font: inherit; font-weight: 800; font-size: 17px; cursor: pointer; }
+    #install .go { background: #1E5FD0; color: #FFFFFF; }
+    #install .later { flex: 0 0 34%; background: #E5E9F0; color: #1F2937; }
   </style>
 </head>
 <body>
   <div id="msg"><div class="spin"></div><div id="msgText">CDM 현장업무를 불러오는 중…</div></div>
   <iframe id="app" title="CDM 현장업무"
     allow="geolocation; camera; clipboard-read; clipboard-write; web-share; fullscreen"></iframe>
+  <div id="install" hidden role="dialog" aria-label="앱 설치 안내">
+    <div class="row"><img src="icon-192.png" alt=""><div><div class="ttl">CDM 현장업무 앱 설치</div><div class="sub" id="installSub">설치하면 홈 화면 아이콘으로 바로 열립니다.</div></div></div>
+    <div class="how" id="installHow" hidden></div>
+    <div class="btns"><button type="button" class="later" id="installLater">나중에</button><button type="button" class="go" id="installGo">앱 설치</button></div>
+  </div>
+  <script>
+    /* 앱 설치: 안드로이드는 '앱 설치' 버튼 한 번, 아이폰은 '홈 화면에 추가' 방법 안내 */
+    var deferredInstall = null;
+    window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferredInstall = e; if (window.cdmInstallReady) window.cdmInstallReady(); });
+    window.addEventListener('appinstalled', function () { var b = document.getElementById('install'); if (b) b.hidden = true; });
+    if ('serviceWorker' in navigator) { window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); }); }
+
+    function setupInstall(isAndroid, isIOS) {
+      var standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+      if (standalone || (!isAndroid && !isIOS)) return;
+      var KEY = 'cdm.installLater';
+      var later = 0;
+      try { later = Number(localStorage.getItem(KEY) || 0); } catch (e) { later = 0; }
+      if (later && Date.now() - later < 3 * 24 * 3600000) return; /* '나중에'를 누르면 3일 동안 묻지 않음 */
+      var box = document.getElementById('install');
+      var how = document.getElementById('installHow');
+      var go = document.getElementById('installGo');
+      var sub = document.getElementById('installSub');
+      function close(remember) {
+        box.hidden = true;
+        if (remember) { try { localStorage.setItem(KEY, String(Date.now())); } catch (e) {} }
+      }
+      document.getElementById('installLater').onclick = function () { close(true); };
+      if (isIOS) {
+        how.innerHTML = '아래쪽 <b>공유</b> 버튼(네모에 위 화살표) → <b>홈 화면에 추가</b> → <b>추가</b>';
+        how.hidden = false;
+        go.textContent = '확인';
+        go.onclick = function () { close(true); };
+        setTimeout(function () { box.hidden = false; }, 1200);
+        return;
+      }
+      /* 안드로이드: 크롬이 설치를 허락하면 버튼 한 번으로 설치 */
+      function showButton() {
+        how.hidden = true;
+        go.textContent = '앱 설치';
+        go.onclick = function () {
+          if (!deferredInstall) return;
+          deferredInstall.prompt();
+          deferredInstall.userChoice.then(function (r) {
+            if (r && r.outcome === 'accepted') {
+              sub.textContent = '설치가 끝나면 홈 화면의 CDM 아이콘으로 열어 주세요.';
+              how.hidden = true; go.textContent = '확인'; go.onclick = function () { close(false); };
+            }
+            deferredInstall = null;
+          });
+        };
+        box.hidden = false;
+      }
+      if (deferredInstall) { showButton(); return; }
+      window.cdmInstallReady = showButton;
+      /* 몇 초 안에 설치 버튼이 준비되지 않으면(삼성 인터넷 등) 메뉴로 설치하는 방법 안내 */
+      setTimeout(function () {
+        if (deferredInstall || !box.hidden) return;
+        window.cdmInstallReady = showButton;
+        how.innerHTML = '브라우저 메뉴(<b>⋮</b> 또는 <b>≡</b>) → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b>';
+        how.hidden = false;
+        go.textContent = '확인';
+        go.onclick = function () { close(true); };
+        box.hidden = false;
+      }, 6000);
+    }
+  </script>
   <script>
     /* ▼▼▼ 여기만 바꾸세요: 작은따옴표 안에 Apps Script 웹앱 주소(…/exec 로 끝나는 주소)를 붙여 넣기 ▼▼▼ */
     var APP_URL = 'https://script.google.com/macros/s/AKfycbwCYONJe8i8LNmlkGxQ5G92cvAhQYkV_XVdCeSCMjDfFJOp6-FXzLCXkSQOrioQk7dA/exec';
@@ -94,7 +174,8 @@
         return;
       }
 
-      /* 4) 일반 브라우저: 앱 불러오기 */
+      /* 4) 일반 브라우저: 앱 설치 안내(설치한 앱으로 열었을 때는 안 보임) + 앱 불러오기 */
+      setupInstall(isAndroid, isIOS);
       var url = String(APP_URL || '').trim();
       var ok = url.indexOf('https://script.google.com/') === 0 && /\/exec(\?|$)/.test(url);
       if (!ok) {
