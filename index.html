@@ -15,14 +15,23 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <style>
     html, body { margin: 0; height: 100%; background: #061A33; overflow: hidden; }
-    #app { position: fixed; top: 0; left: 0; width: 100%; height: 100%; border: 0; display: block; background: #061A33; }
-    #msg { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
-      padding: 24px; box-sizing: border-box; color: #fff; text-align: center; line-height: 1.6;
+    #app { position: fixed; z-index: 1; top: 0; left: 0; width: 100%; height: 100%; border: 0; display: block; background: #061A33; }
+    #msg { position: fixed; z-index: 2; inset: 0; background: #061A33; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+      padding: 24px; box-sizing: border-box; color: #fff; text-align: center;
       font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; }
     #msg.hide { display: none; }
     #msg a { color: #9CC3FF; font-weight: 700; }
+    #msg a.btn { color: #fff; }
+    #msg b { color: #fff; }
     .spin { width: 34px; height: 34px; border: 3px solid rgba(255,255,255,.25); border-top-color: #fff; border-radius: 50%; animation: s 0.9s linear infinite; }
     @keyframes s { to { transform: rotate(360deg); } }
+    .logo { width: 64px; height: 64px; border-radius: 16px; }
+    .btn { display: block; width: 100%; max-width: 300px; box-sizing: border-box; padding: 15px 18px; border: 0; border-radius: 14px;
+      background: #1E6BE6; color: #fff; font: inherit; font-weight: 700; font-size: 17px; text-decoration: none; cursor: pointer; }
+    .btn.line { background: transparent; border: 1.5px solid rgba(255,255,255,.45); }
+    .steps { max-width: 320px; text-align: left; background: rgba(255,255,255,.08); border-radius: 14px; padding: 14px 16px; font-size: 15px; }
+    .steps ol { margin: 0; padding-left: 20px; }
+    .small { font-size: 13px; color: rgba(255,255,255,.7); }
   </style>
 </head>
 <body>
@@ -37,18 +46,65 @@
     (function () {
       var frame = document.getElementById('app');
       var msg = document.getElementById('msg');
-      var text = document.getElementById('msgText');
+      var ua = navigator.userAgent || '';
+      var here = location.href.split('#')[0];
+      var isAndroid = /Android/i.test(ua);
+      var isIOS = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && 'ontouchend' in document);
+
+      function show(html) { msg.className = ''; msg.innerHTML = html; frame.style.display = 'none'; }
+      function copyAddress() {
+        var done = function () { alert('주소를 복사했습니다.\n크롬(아이폰은 사파리)을 열고 주소창에 붙여 넣어 주세요.'); };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(here).then(done, fallback); else fallback();
+        function fallback() {
+          var t = document.createElement('textarea'); t.value = here; document.body.appendChild(t); t.select();
+          try { document.execCommand('copy'); done(); } catch (e) { prompt('아래 주소를 길게 눌러 복사하세요', here); }
+          document.body.removeChild(t);
+        }
+      }
+      window.cdmCopy = copyAddress;
+
+      /* 1) 카카오톡 안에서 열린 경우: 휴대폰 기본 브라우저(크롬·사파리 등)로 자동 이동 */
+      if (/KAKAOTALK/i.test(ua)) {
+        var kakao = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(here);
+        show('<img class="logo" src="icon-192.png" alt="">' +
+          '<div><b>휴대폰 브라우저로 여는 중…</b><br>새 창이 열리면 거기서 사용해 주세요.<br>이 카카오톡 창은 닫아도 됩니다.</div>' +
+          '<a class="btn" href="' + kakao + '">브라우저로 열기</a>' +
+          '<button class="btn line" type="button" onclick="cdmCopy()">주소 복사하기</button>' +
+          '<div class="small">자동으로 안 열리면 위 버튼을 누르거나,<br>오른쪽 아래 ⋮(아이폰은 공유) → 다른 브라우저로 열기</div>');
+        location.href = kakao;
+        return;
+      }
+      /* 2) 라인 안에서 열린 경우: 라인이 지원하는 주소 표시로 외부 브라우저 열기 */
+      if (/\bLine\//i.test(ua) && !/[?&]openExternalBrowser=1/.test(here)) {
+        location.replace(here + (here.indexOf('?') >= 0 ? '&' : '?') + 'openExternalBrowser=1');
+        return;
+      }
+      /* 3) 그 밖의 앱 안 브라우저(네이버·밴드·인스타그램·페이스북 등): 안내 화면 */
+      var inApp = /NAVER\(inapp|BAND\/|Instagram|FBAN|FBAV|DaumApps|everytimeApp|; wv\)/i.test(ua);
+      if (inApp && !/[?&]stay=1/.test(here)) {
+        var chrome = 'intent://' + here.replace(/^https?:\/\//, '') + '#Intent;scheme=https;package=com.android.chrome;end';
+        show('<img class="logo" src="icon-192.png" alt="">' +
+          '<div><b>휴대폰 브라우저에서 열어 주세요</b><br>앱 안의 브라우저에서는 설치와 위치 기능이 제대로 되지 않습니다.</div>' +
+          (isAndroid ? '<a class="btn" href="' + chrome + '">크롬으로 열기</a>' : '') +
+          '<div class="steps">' + (isIOS
+            ? '<ol><li>화면의 <b>공유</b> 또는 <b>⋯</b> 버튼</li><li><b>Safari로 열기</b>(또는 브라우저에서 열기)</li></ol>'
+            : '<ol><li>화면의 <b>⋮</b> 메뉴</li><li><b>다른 브라우저로 열기</b>(또는 Chrome으로 열기)</li></ol>') + '</div>' +
+          '<button class="btn line" type="button" onclick="cdmCopy()">주소 복사하기</button>' +
+          '<a class="small" href="' + here + (here.indexOf('?') >= 0 ? '&' : '?') + 'stay=1">그냥 여기서 열기</a>');
+        return;
+      }
+
+      /* 4) 일반 브라우저: 앱 불러오기 */
       var url = String(APP_URL || '').trim();
       var ok = url.indexOf('https://script.google.com/') === 0 && /\/exec(\?|$)/.test(url);
       if (!ok) {
-        msg.querySelector('.spin').style.display = 'none';
-        text.innerHTML = '아직 웹앱 주소가 연결되지 않았습니다.<br>index.html 파일의 <b>APP_URL</b>에<br>…/exec 로 끝나는 웹앱 주소를 넣어 주세요.';
+        show('아직 웹앱 주소가 연결되지 않았습니다.<br>index.html 파일의 <b>APP_URL</b>에<br>…/exec 로 끝나는 웹앱 주소를 넣어 주세요.');
         return;
       }
       frame.addEventListener('load', function () { msg.className = 'hide'; });
       setTimeout(function () {
         if (msg.className === 'hide') return;
-        text.innerHTML = '불러오는 데 시간이 걸리고 있습니다.<br><a href="' + url.replace(/"/g, '%22') + '">여기를 눌러 바로 열기</a>';
+        document.getElementById('msgText').innerHTML = '불러오는 데 시간이 걸리고 있습니다.<br><a href="' + url.replace(/"/g, '%22') + '">여기를 눌러 바로 열기</a>';
       }, 15000);
       frame.src = url;
     })();
