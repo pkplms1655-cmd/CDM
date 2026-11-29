@@ -10,6 +10,7 @@
   <meta name="apple-mobile-web-app-title" content="CDM 현장업무">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="format-detection" content="telephone=no">
+  <meta name="color-scheme" content="only light">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" href="icon-192.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -122,6 +123,65 @@
     /* ▼▼▼ 여기만 바꾸세요: 작은따옴표 안에 Apps Script 웹앱 주소(…/exec 로 끝나는 주소)를 붙여 넣기 ▼▼▼ */
     var APP_URL = 'https://script.google.com/macros/s/AKfycbwCYONJe8i8LNmlkGxQ5G92cvAhQYkV_XVdCeSCMjDfFJOp6-FXzLCXkSQOrioQk7dA/exec';
     /* ▲▲▲ 여기까지 ▲▲▲ */
+
+    /* ▼▼▼ (선택) 카카오내비 연결: 카카오 디벨로퍼스의 JavaScript 키를 작은따옴표 안에 붙여 넣기. 비워 두면 카카오맵으로 열립니다 ▼▼▼ */
+    var KAKAO_JS_KEY = '';
+    var KAKAO_SDK_URL = 'https://t1.kakaocdn.net/kakao_js_sdk/2.8.2/kakao.min.js';
+    var KAKAO_SDK_INTEGRITY = '';   /* (권장) 카카오 디벨로퍼스 [문서 → JavaScript → 다운로드]에서 2.8.2 줄의 'SRI 해시 복사' 값(sha384-로 시작) */
+    /* ▲▲▲ 여기까지 ▲▲▲ */
+
+    /* 카카오내비 다리: 앱(구글 화면)이 보낸 '좌표'만 받아 카카오내비를 연다. 이름은 항상 '방문지' */
+    (function () {
+      var key = String(KAKAO_JS_KEY || '').trim();
+      var state = key ? 'loading' : 'off';
+      var waiting = [];
+      var frame = document.getElementById('app');
+      function fromApp(e) {
+        if (!/^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/i.test(e.origin || '')) return false;
+        var w = frame && frame.contentWindow;
+        if (!w || !e.source) return false;
+        try {
+          var s = e.source;
+          for (var i = 0; i < 4 && s; i++) { if (s === w) return true; if (s === s.parent) return false; s = s.parent; }
+        } catch (x) { /* 확인할 수 없으면 거절 */ }
+        return false;
+      }
+      function reply(src, origin, extra) {
+        var m = { type: 'cdm-host', kakaoNavi: state === 'ready' };
+        if (extra) for (var k in extra) m[k] = extra[k];
+        try { src.postMessage(m, origin); } catch (x) { /* 앱 창이 바뀌었으면 무시 */ }
+      }
+      function settle(ok) {
+        state = ok ? 'ready' : 'fail';
+        if (!ok && window.console) console.warn('카카오내비 연결 실패: JavaScript 키, JavaScript SDK 도메인, integrity 값을 확인하세요.');
+        var list = waiting; waiting = [];
+        for (var i = 0; i < list.length; i++) reply(list[i][0], list[i][1]);
+      }
+      if (key) {
+        var sc = document.createElement('script');
+        sc.src = KAKAO_SDK_URL;
+        if (KAKAO_SDK_INTEGRITY) { sc.integrity = KAKAO_SDK_INTEGRITY; sc.crossOrigin = 'anonymous'; }
+        sc.onload = function () {
+          try { if (!window.Kakao.isInitialized()) window.Kakao.init(key); settle(window.Kakao.isInitialized() && !!window.Kakao.Navi); } catch (x) { settle(false); }
+        };
+        sc.onerror = function () { settle(false); };
+        document.head.appendChild(sc);
+      }
+      window.addEventListener('message', function (e) {
+        var d = e.data;
+        if (!d || typeof d !== 'object' || !fromApp(e)) return;
+        if (d.type === 'cdm-hello') {
+          if (state === 'loading') waiting.push([e.source, e.origin]); else reply(e.source, e.origin);
+          return;
+        }
+        if (d.type === 'cdm-navi' && d.app === 'kakao') {
+          var x = Number(d.x), y = Number(d.y);
+          if (state !== 'ready' || !(x > 124 && x < 132 && y > 33 && y < 39.5)) { reply(e.source, e.origin, { naviError: '카카오내비를 열 수 없습니다. 다른 내비를 선택해 주세요.' }); return; }
+          try { window.Kakao.Navi.start({ name: '방문지', x: x, y: y, coordType: 'wgs84' }); }
+          catch (x2) { reply(e.source, e.origin, { naviError: '카카오내비를 열지 못했습니다. 다른 내비를 선택해 주세요.' }); }
+        }
+      });
+    })();
 
     (function () {
       var frame = document.getElementById('app');
